@@ -31,7 +31,7 @@ class SpoyntService {
 
   constructor() {
     this.apiUrl = (process.env.SPOYNT_API_URL || "https://api.spoynt.com").replace(/\/+$/, "");
-    this.merchantId = process.env.SPOYNT_MERCHANT_ID || "coma_s2nFrHr41u0sJDzl";
+    this.merchantId = process.env.SPOYNT_MERCHANT_ID;
     this.apiKey = process.env.SPOYNT_API_KEY;
     this.privateKey = process.env.SPOYNT_PRIVATE_KEY;
     this.testMode = process.env.SPOYNT_TEST_MODE === "true" || !this.apiKey;
@@ -45,7 +45,7 @@ class SpoyntService {
 
   /** Real keys are present, or we're in local mock mode. */
   isConfigured(): boolean {
-    return !!(process.env.SPOYNT_API_KEY && process.env.SPOYNT_PRIVATE_KEY) || this.isMockMode();
+    return !!(this.merchantId && this.apiKey && this.privateKey) || this.isMockMode();
   }
 
   async createPaymentInvoice(params: {
@@ -200,7 +200,25 @@ class SpoyntService {
       throw new Error(`Spoynt invoice creation failed: ${response.statusText}`);
     }
 
-    return (await response.json()) as SpoyntInvoiceResponse;
+    const result = (await response.json()) as SpoyntInvoiceResponse & {
+      errors?: Array<{ title?: string; detail?: string; message?: string; status?: string }>;
+    };
+
+    if (result.errors?.length) {
+      const messages = result.errors
+        .map((e) => e.title || e.detail || e.message || e.status)
+        .filter(Boolean)
+        .join(" ");
+      console.error("[Spoynt API] Invoice errors:", result.errors);
+      throw new Error(messages ? `Spoynt Error: ${messages}` : "Spoynt invoice creation failed");
+    }
+
+    if (!result.data?.attributes?.hpp_url) {
+      console.error("[Spoynt API] Missing hpp_url in response:", result);
+      throw new Error("Spoynt invoice response did not include a redirect URL");
+    }
+
+    return result;
   }
 
   verifyCallbackSignature(rawBody: string, signature: string | null): boolean {

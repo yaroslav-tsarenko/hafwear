@@ -66,18 +66,16 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Spoynt Callback] Processing status update "${status}" for order ${order.orderNumber} (ID: ${order.id})`);
 
-    // Check if order is already processed
-    if (order.paymentStatus === PaymentStatus.PAID) {
-      console.log(`[Spoynt Callback] Order ${orderId} is already paid. Skipping processing.`);
-      return NextResponse.json({ received: true, skipped: true });
-    }
-
     // Map Spoynt statuses to local Order/Payment statuses
     const isSuccess = status === "processed";
     const isFailure = status === "process_failed";
     const isRefund = status === "refunded";
 
     if (isSuccess) {
+      if (order.paymentStatus === PaymentStatus.PAID) {
+        console.log(`[Spoynt Callback] Order ${orderId} is already paid. Skipping processing.`);
+        return NextResponse.json({ received: true, skipped: true });
+      }
       // 1. Update order status to paid and confirmed
       await prisma.order.update({
         where: { id: order.id },
@@ -153,6 +151,10 @@ export async function POST(request: NextRequest) {
       }
 
     } else if (isFailure) {
+      if (order.paymentStatus === PaymentStatus.PAID) {
+        console.log(`[Spoynt Callback] Order ${orderId} is already paid. Ignoring failed status.`);
+        return NextResponse.json({ received: true, skipped: true });
+      }
       await prisma.order.update({
         where: { id: order.id },
         data: {
